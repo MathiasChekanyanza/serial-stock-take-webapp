@@ -1,0 +1,31 @@
+{
+  "name": "serial-stocktake-webapp",
+  "version": "2.3.0",
+  "private": true,
+  "type": "module",
+  "description": "Serial Stock Take - Offline-first React PWA with Node.js and SQLite server for Desktop, iPhone, and Android",
+  "scripts": {
+    "dev:server": "node server/index.js 8080",
+    "dev:web": "vite --host",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "compression": "^1.8.0",
+    "express": "^5.1.0",
+    "idb": "^8.0.2",
+    "jspdf": "^2.5.2",
+    "jspdf-autotable": "^3.8.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.2.0"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
