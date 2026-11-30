@@ -350,76 +350,91 @@ export default function App() {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const r = await res.json();
 
-      commitState(
-        s => {
-          sheets.forEach(sh => {
-            s.sync.sent[sh.id] = Math.max(s.sync.sent[sh.id] || 0, sentUpd[sh.id]);
-          });
-          s.sync.sysDirty = s.sync.sysDirty.slice(sysN);
-          s.sync.listOps = s.sync.listOps.slice(listN);
+      const needsFirstInit =
+        rt.first &&
+        (!r.hasLocations || (!r.listVer && !snap.example && (Object.keys(snap.mapping).length || snap.prefixes.length)));
+      const hasServerChanges =
+        (r.device && r.device !== snap.device) ||
+        (r.list && r.listVer > ss.listVer) ||
+        (r.listVer && r.listVer > ss.listVer) ||
+        (r.sheets && r.sheets.length > 0) ||
+        (r.sys && r.sys.length > 0) ||
+        (r.seq && r.seq > ss.seq);
 
-          if (r.device && r.device !== s.device) s.device = r.device;
-          if (r.list && r.listVer > s.sync.listVer) {
-            s.mapping = r.list.mapping || {};
-            s.prefixes = r.list.prefixes || [];
-            s.products = r.list.products || {};
-            s.multi = r.list.multi || {};
-            if (r.list.locations && Object.keys(r.list.locations).length) {
-              s.locations = r.list.locations;
+      if (sheets.length || sysN || listN || hasServerChanges || needsFirstInit) {
+        commitState(
+          s => {
+            sheets.forEach(sh => {
+              s.sync.sent[sh.id] = Math.max(s.sync.sent[sh.id] || 0, sentUpd[sh.id]);
+            });
+            s.sync.sysDirty = s.sync.sysDirty.slice(sysN);
+            s.sync.listOps = s.sync.listOps.slice(listN);
+
+            if (r.device && r.device !== s.device) s.device = r.device;
+            if (r.list && r.listVer > s.sync.listVer) {
+              s.mapping = r.list.mapping || {};
+              s.prefixes = r.list.prefixes || [];
+              s.products = r.list.products || {};
+              s.multi = r.list.multi || {};
+              if (r.list.locations && Object.keys(r.list.locations).length) {
+                s.locations = r.list.locations;
+              }
+              s.sync.listOps.forEach(op => applyListOp(s, op));
+              s.example = false;
+              s.sync.listVer = r.listVer;
+              rematchSheets(
+                s,
+                allSheetsOf(s).filter(sh => sh.status === 'open' && sh.id.includes(`-${s.device}-`))
+              );
+            } else if (r.listVer) {
+              s.sync.listVer = Math.max(s.sync.listVer, r.listVer);
             }
-            s.sync.listOps.forEach(op => applyListOp(s, op));
-            s.example = false;
-            s.sync.listVer = r.listVer;
-            rematchSheets(
-              s,
-              allSheetsOf(s).filter(sh => sh.status === 'open' && sh.id.includes(`-${s.device}-`))
-            );
-          } else if (r.listVer) {
-            s.sync.listVer = Math.max(s.sync.listVer, r.listVer);
-          }
 
-          (r.sheets || []).forEach(inc => {
-            const loc = s.sheets[inc.id];
-            const localOnly = loc && (loc.updated || 0) > (s.sync.sent[inc.id] || 0);
-            const merged = mergeSheet(loc, inc);
-            s.sheets[inc.id] = merged;
-            if (!loc && !s.order.includes(inc.id)) s.order.push(inc.id);
-            if (!localOnly) s.sync.sent[inc.id] = merged.updated || 0;
-          });
+            (r.sheets || []).forEach(inc => {
+              const loc = s.sheets[inc.id];
+              const localOnly = loc && (loc.updated || 0) > (s.sync.sent[inc.id] || 0);
+              const merged = mergeSheet(loc, inc);
+              s.sheets[inc.id] = merged;
+              if (!loc && !s.order.includes(inc.id)) s.order.push(inc.id);
+              if (!localOnly) s.sync.sent[inc.id] = merged.updated || 0;
+            });
 
-          (r.sys || []).forEach(e => {
-            const meta = (s.sysMeta[e.key] = s.sysMeta[e.key] || {});
-            if ((meta[e.code] || 0) <= e.u) {
-              meta[e.code] = e.u;
-              const g = (s.groupSystem[e.key] = s.groupSystem[e.key] || {});
-              if (e.q == null) delete g[e.code];
-              else g[e.code] = e.q;
+            (r.sys || []).forEach(e => {
+              const meta = (s.sysMeta[e.key] = s.sysMeta[e.key] || {});
+              if ((meta[e.code] || 0) <= e.u) {
+                meta[e.code] = e.u;
+                const g = (s.groupSystem[e.key] = s.groupSystem[e.key] || {});
+                if (e.q == null) delete g[e.code];
+                else g[e.code] = e.q;
+              }
+            });
+
+            s.sync.seq = Math.max(s.sync.seq, r.seq || 0);
+
+            if (rt.first) {
+              rt.first = false;
+              if (!r.hasLocations) {
+                s.sync.listOps.push({
+                  op: 'locations',
+                  locations: JSON.parse(JSON.stringify(s.locations || {}))
+                });
+              }
+              if (!r.listVer && !s.example && (Object.keys(s.mapping).length || s.prefixes.length)) {
+                s.sync.listOps.push({
+                  op: 'replace',
+                  mapping: { ...s.mapping },
+                  prefixes: [...s.prefixes],
+                  products: { ...s.products },
+                  multi: { ...s.multi }
+                });
+              }
             }
-          });
-
-          s.sync.seq = Math.max(s.sync.seq, r.seq || 0);
-
-          if (rt.first) {
-            rt.first = false;
-            if (!r.hasLocations) {
-              s.sync.listOps.push({
-                op: 'locations',
-                locations: JSON.parse(JSON.stringify(s.locations || {}))
-              });
-            }
-            if (!r.listVer && !s.example && (Object.keys(s.mapping).length || s.prefixes.length)) {
-              s.sync.listOps.push({
-                op: 'replace',
-                mapping: { ...s.mapping },
-                prefixes: [...s.prefixes],
-                products: { ...s.products },
-                multi: { ...s.multi }
-              });
-            }
-          }
-        },
-        { noSync: true }
-      );
+          },
+          { noSync: true }
+        );
+      } else if (rt.first) {
+        rt.first = false;
+      }
 
       rt.online = true;
       rt.lastOk = Date.now();
@@ -1465,6 +1480,7 @@ export default function App() {
   );
 
   const catalogRows = useMemo(() => {
+    if (activeTab !== 'list') return [];
     const covered = new Set();
     const out = [];
     appState.prefixes.forEach(p => {
@@ -1500,7 +1516,7 @@ export default function App() {
     });
     out.sort((a, b) => byCode(a.code, b.code) || byCode(a.serial, b.serial));
     return out;
-  }, [appState.prefixes, appState.mapping, appState.products]);
+  }, [activeTab, appState.prefixes, appState.mapping, appState.products]);
 
   const withoutSerialCount = useMemo(
     () => catalogRows.filter(r => r.kind === 'product').length,

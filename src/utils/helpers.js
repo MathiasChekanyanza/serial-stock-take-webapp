@@ -38,7 +38,8 @@ export const fmtTime = t =>
   });
 export const num = n => (Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000));
 export const signed = x => (x == null ? '' : (x > 0 ? '+' : '') + num(x));
-export const byCode = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+const CODE_COLLATOR = new Intl.Collator(undefined, { numeric: true });
+export const byCode = (a, b) => CODE_COLLATOR.compare(String(a), String(b));
 export const isYes = v => /^(y|yes|true|1|x|every)/i.test(String(v ?? '').trim());
 // stores offered when starting a stock take (add more here)
 export const STORES = ['TMM-POMONA'];
@@ -366,32 +367,53 @@ export const countFor = (sh, code) =>
   sh.scans.reduce((n, x) => n + (x.code === code ? 1 : 0), 0) +
   sh.manual.reduce((n, x) => n + (x.code === code ? x.qty : 0), 0);
 
+const sortedProductCache = new WeakMap();
+
+function getSortedProductEntries(products) {
+  let cached = sortedProductCache.get(products);
+  if (cached) return cached;
+  const codes = Object.keys(products).sort(byCode);
+  cached = codes.map(code => {
+    const desc = products[code] || '';
+    return {
+      code,
+      codeLow: code.toLowerCase(),
+      desc,
+      descLow: desc.toLowerCase()
+    };
+  });
+  sortedProductCache.set(products, cached);
+  return cached;
+}
+
 export function searchProducts(state, q) {
   const t = String(q || '').trim();
   if (!t) return [];
   const out = [];
   const seen = new Set();
-  const add = (code, why) => {
+  const add = (code, desc, why) => {
     if (out.length < 8 && !seen.has(code)) {
       seen.add(code);
-      out.push({ code, desc: descOf(state, code), why });
+      out.push({ code, desc: desc ?? descOf(state, code), why });
     }
   };
   const s = norm(t);
   const low = t.toLowerCase();
   const slow = s.toLowerCase();
   const viaSerial = lookupSerial(state, s);
-  if (viaSerial) add(viaSerial, `barcode ${s}`);
-  if (Object.prototype.hasOwnProperty.call(state.products, s)) add(s, 'product code');
-  const codes = Object.keys(state.products).sort(byCode);
-  for (const c of codes) {
-    if (out.length >= 8) break;
-    if (c.toLowerCase().startsWith(slow)) add(c, '');
+  if (viaSerial) add(viaSerial, descOf(state, viaSerial), `barcode ${s}`);
+  if (Object.prototype.hasOwnProperty.call(state.products, s)) {
+    add(s, state.products[s] || descOf(state, s), 'product code');
   }
-  for (const c of codes) {
-    if (out.length >= 8) break;
-    const d = state.products[c];
-    if (d && d.toLowerCase().includes(low)) add(c, '');
+  if (out.length >= 8) return out;
+  const entries = getSortedProductEntries(state.products);
+  for (let i = 0; i < entries.length && out.length < 8; i++) {
+    const e = entries[i];
+    if (e.codeLow.startsWith(slow)) add(e.code, e.desc, '');
+  }
+  for (let i = 0; i < entries.length && out.length < 8; i++) {
+    const e = entries[i];
+    if (e.descLow && e.descLow.includes(low)) add(e.code, e.desc, '');
   }
   return out;
 }

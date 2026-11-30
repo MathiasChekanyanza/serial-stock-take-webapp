@@ -63,25 +63,32 @@ export async function loadPersistedState() {
 }
 
 let writeQueue = Promise.resolve();
+let saveDebounceTimer = null;
+let latestStateToSave = null;
 
 /**
  * Saves application state asynchronously to IndexedDB (supporting 100k+ serials
  * on iPhone, Android, and Desktop without localStorage's 5 MB quota limit),
- * with best-effort mirror to localStorage for tiny states.
+ * debounced slightly so rapid scanner keystrokes never stall the UI thread.
  */
 export function savePersistedState(stateObj) {
-  const snapshot = JSON.parse(JSON.stringify(stateObj));
-  writeQueue = writeQueue
-    .then(async () => {
-      const db = await getDb();
-      if (db) {
-        await db.put(STORE_NAME, snapshot, STATE_KEY);
-      } else {
-        localStorage.setItem(STATE_KEY, JSON.stringify(snapshot));
-      }
-    })
-    .catch(() => {
-      try { localStorage.setItem(STATE_KEY, JSON.stringify(snapshot)); } catch {}
-    });
+  latestStateToSave = stateObj;
+  clearTimeout(saveDebounceTimer);
+  saveDebounceTimer = setTimeout(() => {
+    const toWrite = latestStateToSave;
+    if (!toWrite) return;
+    writeQueue = writeQueue
+      .then(async () => {
+        const db = await getDb();
+        if (db) {
+          await db.put(STORE_NAME, toWrite, STATE_KEY);
+        } else {
+          localStorage.setItem(STATE_KEY, JSON.stringify(toWrite));
+        }
+      })
+      .catch(() => {
+        try { localStorage.setItem(STATE_KEY, JSON.stringify(toWrite)); } catch {}
+      });
+  }, 150);
   return writeQueue;
 }
