@@ -11,10 +11,11 @@ import {
   groupOf,
   groupsOf,
   linesOf,
+  locLabel,
   logRows,
   num,
+  onLocList,
   plural,
-  signed,
   today,
   totalsOf,
   unitsOf
@@ -181,7 +182,7 @@ export async function exportSheetPdf(state, sh, callbacks) {
     meta: [
       ['Store', sh.shop],
       ['Stocktake date', fmtDate(sh.date)],
-      ['Count location', sh.area || '—'],
+      ['Count location', locLabel(state, sh.shop, sh.area)],
       ['Sheet', seq],
       ['Status', sh.status === 'open' ? 'Open' : 'Closed']
     ],
@@ -219,7 +220,7 @@ export async function exportSheetXlsx(state, sh, callbacks) {
     ['Sheet number', sh.id],
     ['Store', sh.shop],
     ['Stocktake date', fmtDate(sh.date)],
-    ['Count location', sh.area || ''],
+    ['Count location', locLabel(state, sh.shop, sh.area)],
     ['Sheet in stock take', seq],
     ['Status', sh.status === 'open' ? 'Open' : 'Closed'],
     ['Created', fmtTime(sh.created)],
@@ -271,9 +272,13 @@ export async function exportSheetTxt(state, sh, callbacks) {
     callbacks.onToast('Nothing counted on this sheet yet.');
     return;
   }
-  const body = ls.map(l => txtLine(l.code, l.counted, num)).join('\r\n') + '\r\n';
+  if (!sh.area) {
+    callbacks.onToast('Set the count location for this sheet first.');
+    return;
+  }
+  const body = ls.map(l => txtLine(l.code, l.counted, num, sh.area)).join('\r\n') + '\r\n';
   if (await offerDownload(`${baseName(sh)}.txt`, new Blob([body], { type: 'text/plain' }), body, callbacks)) {
-    callbacks.onLogExport(`stock file (TXT: code,qty,,125, ${ls.length} lines)`, [sh.id]);
+    callbacks.onLogExport(`this sheet only (TXT: code,qty,${sh.area}, ${ls.length} lines)`, [sh.id]);
   }
   const unk = sh.scans.filter(s => !s.code).length;
   if (unk) {
@@ -319,16 +324,38 @@ export async function exportStocktakeSummary(state, key, kind, callbacks) {
   const unk = g.sheets.reduce((n, s) => n + s.scans.filter(x => !x.code).length, 0);
   const base = `${safeName(g.shop)}_${g.date}_stocktake`;
   const n = g.sheets.length;
-  const sheetLabel = (s, i) => `Sheet ${i + 1}${s.area ? ' ' + s.area : ''}`;
+  const sheetLabel = (s, i) => `Sheet ${i + 1}${s.area ? ' ' + locLabel(state, s.shop, s.area) : ''}`;
   let ok = false;
 
   if (kind === 'txt') {
-    const rows = ls.filter(l => l.counted !== 0);
-    if (!rows.length) {
+    // one line per product per location: sheets at the same location are added together
+    const byLoc = new Map();
+    g.sheets.forEach(x => {
+      const k = x.area || '';
+      if (!byLoc.has(k)) byLoc.set(k, []);
+      byLoc.get(k).push(x);
+    });
+    const out = [];
+    byLoc.forEach((shs, loc) => {
+      aggregate(state, shs, null)
+        .filter(l => l.counted !== 0)
+        .forEach(l => out.push(txtLine(l.code, l.counted, num, loc)));
+    });
+    if (!out.length) {
       callbacks.onToast('Nothing counted in this stock take yet.');
       return;
     }
-    const body = rows.map(l => txtLine(l.code, l.counted, num)).join('\r\n') + '\r\n';
+    const off = g.sheets.filter(x => !onLocList(state, x));
+    const body = out.join('\r\n') + '\r\n';
+    if (off.length) {
+      setTimeout(
+        () =>
+          callbacks.onToast(
+            `Check: ${plural(off.length, 'sheet')} ${off.length === 1 ? 'has' : 'have'} a location that isn't on the store's location list (${off.map(x => x.area || 'none').join(', ')}). Use Change location on ${off.length === 1 ? 'it' : 'them'} before importing.`
+          ),
+        2900
+      );
+    }
     ok = await offerDownload(`${base}_combined_import.txt`, new Blob([body], { type: 'text/plain' }), body, callbacks);
   }
 
@@ -374,7 +401,7 @@ export async function exportStocktakeSummary(state, key, kind, callbacks) {
           body: g.sheets.map((s, i) => [
             String(i + 1),
             s.id,
-            s.area || '—',
+            locLabel(state, s.shop, s.area),
             s.status === 'open' ? 'Open' : 'Closed',
             num(unitsOf(state, s)),
             s.signoff.rec || '',

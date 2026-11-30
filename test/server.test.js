@@ -183,11 +183,21 @@ test('SQLite sync server handles ping, multi-device CRDT sync, listOps, system q
             mapping: { '100099': '999989' },
             deletePrefixes: ['5500'],
             deleteProducts: ['999450']
+          },
+          {
+            op: 'locations',
+            locations: {
+              'TMM-POMONA': [
+                { code: '125', name: 'Main Store' },
+                { code: 'TMM-Pomona-Beef', name: 'Beef Counter' }
+              ]
+            }
           }
         ]
       })
     }).then(r => r.json());
     assert.ok(afterListEdit.listVer > afterCounterConcurrent.listVer);
+    assert.equal(afterListEdit.hasLocations, true);
 
     const sync2AfterEdit = await fetch(`${base}/api/sync`, {
       method: 'POST',
@@ -206,6 +216,9 @@ test('SQLite sync server handles ping, multi-device CRDT sync, listOps, system q
     assert.equal(sync2AfterEdit.list.mapping['100002'], undefined);
     assert.equal(sync2AfterEdit.list.mapping['100099'], '999989');
     assert.equal(sync2AfterEdit.list.prefixes.length, 0);
+    assert.equal(sync2AfterEdit.hasLocations, true);
+    assert.equal(sync2AfterEdit.list.locations['TMM-POMONA'].length, 2);
+    assert.equal(sync2AfterEdit.list.locations['TMM-POMONA'][1].code, 'TMM-Pomona-Beef');
 
     // 6. Export JSON & SQLite snapshot
     const expJson = await fetch(`${base}/api/export`).then(r => r.json());

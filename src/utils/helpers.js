@@ -42,6 +42,20 @@ export const byCode = (a, b) => String(a).localeCompare(String(b), undefined, { 
 export const isYes = v => /^(y|yes|true|1|x|every)/i.test(String(v ?? '').trim());
 // stores offered when starting a stock take (add more here)
 export const STORES = ['TMM-POMONA'];
+// starting locations per store; more can be added in the app (Serial list > Store locations)
+export const DEFAULT_LOCATIONS = {
+  'TMM-POMONA': [
+    { code: '125', name: '' },
+    { code: 'TMM-Pomona-Beef', name: '' }
+  ]
+};
+export const locsFor = (state, store) => (state.locations && state.locations[store]) || [];
+export function locLabel(state, store, code) {
+  if (!code) return 'no location';
+  const l = locsFor(state, store).find(x => x.code === code);
+  return l && l.name ? `${l.name} (${code})` : code;
+}
+export const onLocList = (state, sh) => locsFor(state, sh.shop).some(l => l.code === sh.area);
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 export const ago = t => {
   const s = Math.max(0, Math.round((Date.now() - t) / 1000));
@@ -154,6 +168,9 @@ export function migrateState(raw) {
   s.prefixes = s.prefixes || [];
   s.products = s.products || {};
   s.multi = s.multi || {};
+  if (!s.locations || !Object.keys(s.locations).length) {
+    s.locations = JSON.parse(JSON.stringify(DEFAULT_LOCATIONS));
+  }
   s.allowDup = !!s.allowDup;
   s.sound = s.sound !== false;
 

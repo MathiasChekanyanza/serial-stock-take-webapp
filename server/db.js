@@ -58,6 +58,14 @@ export function createStocktakeDb({ dataDir, legacyJsonPaths = [] }) {
       barcode TEXT PRIMARY KEY
     );
 
+    CREATE TABLE IF NOT EXISTS store_locations (
+      store TEXT NOT NULL,
+      code TEXT NOT NULL,
+      name TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (store, code)
+    );
+
     CREATE TABLE IF NOT EXISTS sheets (
       id TEXT PRIMARY KEY,
       shop TEXT NOT NULL DEFAULT '',
@@ -158,11 +166,15 @@ export function createStocktakeDb({ dataDir, legacyJsonPaths = [] }) {
     deleteProduct: db.prepare('DELETE FROM products WHERE code = ?'),
     upsertMulti: db.prepare('INSERT OR IGNORE INTO multi_barcodes(barcode) VALUES (?)'),
     deleteMulti: db.prepare('DELETE FROM multi_barcodes WHERE barcode = ?'),
+    clearLocations: db.prepare('DELETE FROM store_locations'),
+    insertLocation: db.prepare('INSERT OR REPLACE INTO store_locations(store, code, name, sort_order) VALUES (?, ?, ?, ?)'),
 
     allMappings: db.prepare('SELECT serial, code FROM serial_mappings'),
     allPrefixes: db.prepare('SELECT prefix, code FROM serial_prefixes ORDER BY LENGTH(prefix) DESC'),
     allProducts: db.prepare('SELECT code, description FROM products'),
     allMulti: db.prepare('SELECT barcode FROM multi_barcodes'),
+    allLocations: db.prepare('SELECT store, code, name FROM store_locations ORDER BY store ASC, sort_order ASC'),
+    countLocations: db.prepare('SELECT COUNT(*) AS n FROM store_locations'),
 
     getSheetRow: db.prepare('SELECT * FROM sheets WHERE id = ?'),
     getSheetScans: db.prepare('SELECT id, serial, code, t, u FROM sheet_scans WHERE sheet_id = ? ORDER BY t ASC'),
@@ -236,6 +248,19 @@ export function createStocktakeDb({ dataDir, legacyJsonPaths = [] }) {
 
   function applyListOpSql(op) {
     if (!op || typeof op !== 'object') return;
+    if (op.op === 'locations') {
+      stmts.clearLocations.run();
+      for (const [store, locs] of Object.entries(op.locations || {})) {
+        if (!store || !Array.isArray(locs)) continue;
+        locs.forEach((loc, idx) => {
+          if (loc && loc.code) {
+            stmts.insertLocation.run(String(store), String(loc.code), String(loc.name || ''), idx);
+          }
+        });
+      }
+      listCache.ver = -1;
+      return;
+    }
     if (op.op === 'replace') {
       stmts.clearMappings.run();
       stmts.clearPrefixes.run();
@@ -304,8 +329,13 @@ export function createStocktakeDb({ dataDir, legacyJsonPaths = [] }) {
     for (const r of stmts.allProducts.all()) products[r.code] = r.description;
     const multi = {};
     for (const r of stmts.allMulti.all()) multi[r.barcode] = true;
+    const locations = {};
+    for (const r of stmts.allLocations.all()) {
+      locations[r.store] = locations[r.store] || [];
+      locations[r.store].push({ code: r.code, name: r.name || '' });
+    }
 
-    const data = { mapping, prefixes, products, multi };
+    const data = { mapping, prefixes, products, multi, locations };
     listCache = { ver: currentListVer, data };
     return data;
   }
@@ -424,7 +454,10 @@ export function createStocktakeDb({ dataDir, legacyJsonPaths = [] }) {
         inTransaction(() => {
           let seq = Number(raw.seq) || 0;
           const listVer = Number(raw.listVer) || 0;
-          if (raw.list) applyListOpSql({ op: 'replace', ...raw.list });
+          if (raw.list) {
+            applyListOpSql({ op: 'replace', ...raw.list });
+            if (raw.list.locations) applyListOpSql({ op: 'locations', locations: raw.list.locations });
+          }
           for (const [c, uid] of Object.entries(raw.codes || {})) {
             if (c && uid) stmts.setCodeOwner.run(String(c), String(uid));
           }
@@ -521,10 +554,12 @@ export function createStocktakeDb({ dataDir, legacyJsonPaths = [] }) {
       }));
       const devices = stmts.activeDevices.all(now - ACTIVE_MS);
 
+      const locRow = stmts.countLocations.get();
       const response = {
         seq,
         listVer,
         device: code,
+        hasLocations: Boolean(locRow && Number(locRow.n) > 0),
         sheets: changedSheets,
         sys,
         devices

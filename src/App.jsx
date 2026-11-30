@@ -43,6 +43,8 @@ import {
   isMultiSerial,
   isYes,
   linesOf,
+  locLabel,
+  locsFor,
   looksWrong,
   lookupSerial,
   makeSheet,
@@ -50,6 +52,7 @@ import {
   migrateState,
   norm,
   num,
+  onLocList,
   pad,
   plural,
   productIndexOf,
@@ -202,6 +205,10 @@ export default function App() {
   const [newProdDraft, setNewProdDraft] = useState({ code: '', desc: '', serial: '' });
   const [editingRow, setEditingRow] = useState(null);
   const [deletingRowId, setDeletingRowId] = useState(null);
+  const [locStore, setLocStore] = useState(STORES[0]);
+  const [locNewCode, setLocNewCode] = useState('');
+  const [locNewName, setLocNewName] = useState('');
+  const locNewCodeRef = useRef(null);
 
   // Copy fallback box
   const [copyFallbackText, setCopyFallbackText] = useState(null);
@@ -357,6 +364,9 @@ export default function App() {
             s.prefixes = r.list.prefixes || [];
             s.products = r.list.products || {};
             s.multi = r.list.multi || {};
+            if (r.list.locations && Object.keys(r.list.locations).length) {
+              s.locations = r.list.locations;
+            }
             s.sync.listOps.forEach(op => applyListOp(s, op));
             s.example = false;
             s.sync.listVer = r.listVer;
@@ -391,6 +401,12 @@ export default function App() {
 
           if (rt.first) {
             rt.first = false;
+            if (!r.hasLocations) {
+              s.sync.listOps.push({
+                op: 'locations',
+                locations: JSON.parse(JSON.stringify(s.locations || {}))
+              });
+            }
             if (!r.listVer && !s.example && (Object.keys(s.mapping).length || s.prefixes.length)) {
               s.sync.listOps.push({
                 op: 'replace',
@@ -643,7 +659,11 @@ export default function App() {
       return;
     }
     if (!loc) {
-      showToast('Enter where this sheet is being counted, for example Cold room 2.');
+      showToast(
+        locsFor(stateRef.current, shop).length
+          ? 'Choose the count location.'
+          : 'This store has no locations yet. Add them under Serial list > Store locations.'
+      );
       nfLocRef.current?.focus();
       return;
     }
@@ -1778,7 +1798,7 @@ export default function App() {
                   ref={nfShopRef}
                   id="nfShop"
                   value={newForm.shop}
-                  onChange={e => setNewForm(prev => ({ ...prev, shop: e.target.value }))}
+                  onChange={e => setNewForm(prev => ({ ...prev, shop: e.target.value, loc: '' }))}
                 >
                   {nfStoreOptions.map(s => (
                     <option key={s} value={s}>{s}</option>
@@ -1797,13 +1817,9 @@ export default function App() {
               </div>
               <div className="field">
                 <label className="lbl" htmlFor="nfLoc">Count location</label>
-                <input
+                <select
                   ref={nfLocRef}
-                  type="text"
                   id="nfLoc"
-                  list="locList"
-                  placeholder="e.g. Cold room 2, Front display"
-                  autoComplete="off"
                   value={newForm.loc}
                   onChange={e => setNewForm(prev => ({ ...prev, loc: e.target.value }))}
                   onKeyDown={e => {
@@ -1812,7 +1828,18 @@ export default function App() {
                       handleCreateSheet();
                     }
                   }}
-                />
+                >
+                  <option value="">
+                    {locsFor(appState, newForm.shop).length
+                      ? 'Choose location…'
+                      : 'No locations set up for this store'}
+                  </option>
+                  {locsFor(appState, newForm.shop).map(l => (
+                    <option key={l.code} value={l.code}>
+                      {l.name ? `${l.name} (${l.code})` : l.code}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
             <div className="sub" id="nfInfo">
@@ -1823,7 +1850,7 @@ export default function App() {
                     <React.Fragment key={s.id}>
                       {idx > 0 ? ' ' : ''}
                       <span className={`pill ${s.status === 'open' ? 'ok' : 'muted'}`}>
-                        {s.id} · {s.area || 'no location'}
+                        {s.id} · {locLabel(appState, s.shop, s.area)}
                       </span>
                     </React.Fragment>
                   ))}
@@ -1854,12 +1881,6 @@ export default function App() {
           </section>
         )}
 
-        <datalist id="locList">
-          {locOptionsForShop(newForm.open ? newForm.shop : cur?.shop).map(l => (
-            <option key={l} value={l} />
-          ))}
-        </datalist>
-
         {/* Current sheet header */}
         {cur && (
           <section className="sheethead" id="sheetHead">
@@ -1881,8 +1902,11 @@ export default function App() {
               </div>
               <div>
                 <div className="lbl">Count location</div>
-                <div className={`v ${!cur.area ? 'missing' : ''}`} id="hLoc">
-                  {cur.area || 'Not set'}
+                <div className={`v ${!cur.area || !onLocList(appState, cur) ? 'missing' : ''}`} id="hLoc">
+                  {cur.area
+                    ? locLabel(appState, cur.shop, cur.area) +
+                      (onLocList(appState, cur) ? '' : ' (not on the location list)')
+                    : 'Not set'}
                 </div>
                 {isOpen && !locEditOpen && (
                   <button
@@ -1900,13 +1924,10 @@ export default function App() {
                 )}
                 {isOpen && locEditOpen && (
                   <div className="locform" id="locForm">
-                    <input
+                    <select
                       ref={locInputRef}
-                      type="text"
                       id="locInput"
-                      list="locList"
                       aria-label="Count location"
-                      autoComplete="off"
                       value={locDraft}
                       onChange={e => setLocDraft(e.target.value)}
                       onKeyDown={e => {
@@ -1914,7 +1935,7 @@ export default function App() {
                           e.preventDefault();
                           const v = locDraft.trim();
                           if (!v) {
-                            showToast('Enter the count location.');
+                            showToast('Choose the count location.');
                             locInputRef.current?.focus();
                             return;
                           }
@@ -1935,7 +1956,21 @@ export default function App() {
                         }
                         if (e.key === 'Escape') setLocEditOpen(false);
                       }}
-                    />
+                    >
+                      <option value="">
+                        {locsFor(appState, cur.shop).length
+                          ? 'Choose location…'
+                          : 'No locations set up for this store'}
+                      </option>
+                      {cur.area && !onLocList(appState, cur) && (
+                        <option value={cur.area}>{cur.area} (not on the location list)</option>
+                      )}
+                      {locsFor(appState, cur.shop).map(l => (
+                        <option key={l.code} value={l.code}>
+                          {l.name ? `${l.name} (${l.code})` : l.code}
+                        </option>
+                      ))}
+                    </select>
                     <button
                       className="btn small primary"
                       type="button"
@@ -1943,7 +1978,7 @@ export default function App() {
                       onClick={() => {
                         const v = locDraft.trim();
                         if (!v) {
-                          showToast('Enter the count location.');
+                          showToast('Choose the count location.');
                           locInputRef.current?.focus();
                           return;
                         }
@@ -1992,7 +2027,7 @@ export default function App() {
                 >
                   {curGroup.map((s, i) => (
                     <option key={s.id} value={s.id}>
-                      Sheet {i + 1} · {s.area || 'no location'}
+                      Sheet {i + 1} · {locLabel(appState, s.shop, s.area)}
                       {s.status === 'open' ? '' : ' (closed)'}
                     </option>
                   ))}
@@ -2904,9 +2939,12 @@ export default function App() {
                 </button>
                 <span className="sub" id="combinedInfo">
                   {cur
-                    ? `${plural(curGroup.length, 'sheet')}, ${num(curTakeUnits)} units${
-                        curOpenCount ? ` · ${curOpenCount} still open` : ' · all closed'
-                      }`
+                    ? (() => {
+                        const offList = curGroup.filter(x => !onLocList(appState, x)).length;
+                        return `${plural(curGroup.length, 'sheet')}, ${num(curTakeUnits)} units${
+                          curOpenCount ? ` · ${curOpenCount} still open` : ' · all closed'
+                        }${offList ? ` · ${plural(offList, 'sheet')} with a location not on the list` : ''}`;
+                      })()
                     : ''}
                 </span>
               </div>
@@ -3294,7 +3332,7 @@ export default function App() {
                               <tr key={s.id} className={s.id === appState.currentId ? 'hit' : ''}>
                                 <td className="num">{i + 1}</td>
                                 <td className="mono">{s.id}</td>
-                                <td>{s.area || '—'}</td>
+                                <td>{locLabel(appState, s.shop, s.area)}</td>
                                 <td>
                                   {s.status === 'open' ? (
                                     <span className="pill ok">Open</span>
@@ -3694,6 +3732,147 @@ export default function App() {
                   ) : null}
                 </div>
               )}
+            </div>
+
+            <div className="block">
+              <h2>Store locations</h2>
+              <p className="note">
+                The count locations people can pick for each store. The location code goes into the TXT import file, for example <code>340754,200,125</code> or <code>340754,200,TMM-Pomona-Beef</code>. A name is optional and only shows on screen and on the printed sheets.
+              </p>
+              <div className="toolbar">
+                <select
+                  id="locStore"
+                  aria-label="Store"
+                  value={locStore}
+                  onChange={e => setLocStore(e.target.value)}
+                >
+                  {STORES.map(st => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
+                </select>
+                <input
+                  ref={locNewCodeRef}
+                  type="text"
+                  id="locNewCode"
+                  placeholder="Location code, e.g. 125"
+                  autoComplete="off"
+                  aria-label="Location code"
+                  value={locNewCode}
+                  onChange={e => setLocNewCode(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      document.getElementById('locAdd')?.click();
+                    }
+                  }}
+                />
+                <input
+                  type="text"
+                  id="locNewName"
+                  placeholder="Name (optional), e.g. Beef counter"
+                  autoComplete="off"
+                  aria-label="Location name"
+                  value={locNewName}
+                  onChange={e => setLocNewName(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      document.getElementById('locAdd')?.click();
+                    }
+                  }}
+                />
+                <button
+                  className="btn"
+                  type="button"
+                  id="locAdd"
+                  onClick={() => {
+                    const store = locStore || STORES[0];
+                    const code = locNewCode.trim().replace(/\s+/g, ' ');
+                    const name = locNewName.trim();
+                    if (!code) {
+                      showToast('Enter the location code.');
+                      locNewCodeRef.current?.focus();
+                      return;
+                    }
+                    if (/[,\r\n]/.test(code)) {
+                      showToast('A location code cannot contain a comma.');
+                      locNewCodeRef.current?.focus();
+                      return;
+                    }
+                    const ls = locsFor(stateRef.current, store);
+                    if (ls.some(l => l.code.toLowerCase() === code.toLowerCase())) {
+                      showToast(`${code} is already on the list.`);
+                      return;
+                    }
+                    commitState(draft => {
+                      draft.locations = draft.locations || {};
+                      draft.locations[store] = [...locsFor(draft, store), { code, name }];
+                      queueListOp(draft, {
+                        op: 'locations',
+                        locations: JSON.parse(JSON.stringify(draft.locations))
+                      });
+                    });
+                    setLocNewCode('');
+                    setLocNewName('');
+                    showToast(`Added ${code} to ${store}.`);
+                    locNewCodeRef.current?.focus();
+                  }}
+                >
+                  Add location
+                </button>
+              </div>
+              <div id="locTable">
+                {(() => {
+                  const store = locStore || STORES[0];
+                  const ls = locsFor(appState, store);
+                  if (!ls.length) return <p className="sub">No locations for this store yet.</p>;
+                  return (
+                    <div className="tablebox">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Location code (in the TXT file)</th>
+                            <th>Name</th>
+                            <th className="num">Sheets</th>
+                            <th></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {ls.map((l, idx) => {
+                            const used = allSheets.filter(x => x.shop === store && x.area === l.code).length;
+                            return (
+                              <tr key={`${l.code}-${idx}`}>
+                                <td className="mono">{l.code}</td>
+                                <td>{l.name || '—'}</td>
+                                <td className="num">{used}</td>
+                                <td>
+                                  <button
+                                    className="btn small danger"
+                                    type="button"
+                                    onClick={() => {
+                                      commitState(draft => {
+                                        draft.locations = draft.locations || {};
+                                        draft.locations[store] = locsFor(draft, store).filter((_, i) => i !== idx);
+                                        queueListOp(draft, {
+                                          op: 'locations',
+                                          locations: JSON.parse(JSON.stringify(draft.locations))
+                                        });
+                                      });
+                                      showToast(`Removed ${l.code}. Sheets already using it keep it.`);
+                                    }}
+                                  >
+                                    Remove
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
 
             <div className="block" hidden>

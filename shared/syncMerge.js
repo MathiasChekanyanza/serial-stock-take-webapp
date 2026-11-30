@@ -6,6 +6,11 @@ export function applyListOp(L, op) {
   L.prefixes = L.prefixes || [];
   L.products = L.products || {};
 
+  if (op.op === 'locations') {
+    L.locations = JSON.parse(JSON.stringify(op.locations || {}));
+    return L;
+  }
+
   if (op.op === 'replace') {
     L.mapping = { ...(op.mapping || {}) };
     L.prefixes = [...(op.prefixes || [])];

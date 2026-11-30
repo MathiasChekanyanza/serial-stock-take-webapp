@@ -133,7 +133,7 @@ export const csvCell = v =>
   /[",\n;]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
 export const safeName = s => String(s || '').replace(/[^\w-]+/g, '_').replace(/^_|_$/g, '');
 export const baseName = sh => [sh.id, safeName(sh.shop), safeName(sh.area), sh.date].filter(Boolean).join('_');
-export const txtLine = (code, qty, numFn) => `${code},${numFn(qty)},,125`;
+export const txtLine = (code, qty, numFn, loc) => `${code},${numFn(qty)},${loc}`;
 
 /**
  * Saves/downloads a file cleanly across Desktop browsers, Android Chrome, and iPhone Safari / PWA,
