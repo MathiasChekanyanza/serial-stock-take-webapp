@@ -15,7 +15,7 @@ export const EXAMPLE = [
   ['550010*', '999450', 'Example: Chicken braai pack (prefix rule)']
 ];
 
-export const norm = s => String(s ?? '').trim().replace(/\s+/g, '');
+export const norm = s => String(s ?? '').replace(/[\x00-\x1f\x7f]+/g, '').trim().replace(/\s+/g, '');
 export const pad = (n, w) => String(n).padStart(w, '0');
 export const today = () => {
   const d = new Date();
@@ -250,9 +250,20 @@ export function groupsOf(state) {
 }
 
 export function lookupSerial(state, serial) {
+  if (!serial) return null;
   if (state.mapping[serial]) return state.mapping[serial];
+  // Strip optional AIM symbology prefix (e.g. ]E0, ]C0, ]A0) sent by some handheld scanners
+  const cleaned = serial.replace(/^\][A-Za-z][0-9]/, '');
+  if (cleaned !== serial && state.mapping[cleaned]) return state.mapping[cleaned];
+  // Handle UPC-A (12-digit) <-> EAN-13 (leading-zero 13-digit) scanner conversion
+  if (/^\d{13}$/.test(cleaned) && cleaned.startsWith('0') && state.mapping[cleaned.slice(1)]) {
+    return state.mapping[cleaned.slice(1)];
+  }
+  if (/^\d{12}$/.test(cleaned) && state.mapping['0' + cleaned]) {
+    return state.mapping['0' + cleaned];
+  }
   for (const p of state.prefixes) {
-    if (serial.startsWith(p.prefix)) return p.code;
+    if (cleaned.startsWith(p.prefix)) return p.code;
   }
   return null;
 }

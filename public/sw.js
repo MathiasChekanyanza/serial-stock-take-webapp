@@ -1,5 +1,5 @@
 // Serial Stock Take PWA offline cache (Desktop, iPhone Safari, Android Chrome)
-const CACHE = 'serial-stocktake-2.4.1';
+const CACHE = 'serial-stocktake-2.4.2';
 const CORE = [
   './',
   'index.html',

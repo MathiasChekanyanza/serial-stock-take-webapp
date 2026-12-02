@@ -220,6 +220,7 @@ export default function App() {
   const locInputRef = useRef(null);
   const quickQtyRef = useRef(null);
   const mFindRef = useRef(null);
+  const mFindAutoTimerRef = useRef(null);
   const mQtyRef = useRef(null);
   const mNewCodeRef = useRef(null);
   const mDescRef = useRef(null);
@@ -633,6 +634,7 @@ export default function App() {
 
   // ---------- Actions ----------
   const clearManualEntry = useCallback(() => {
+    clearTimeout(mFindAutoTimerRef.current);
     setPicked(null);
     setMFind('');
     setMQty('');
@@ -2344,10 +2346,12 @@ export default function App() {
                     type="text"
                     id="mFind"
                     autoComplete="off"
+                    enterKeyHint="search"
                     placeholder="e.g. 123456789, 999989 or t-bone"
                     disabled={!isOpen}
                     value={mFind}
                     onChange={e => {
+                      clearTimeout(mFindAutoTimerRef.current);
                       const raw = e.target.value;
                       if (/[\r\n]/.test(raw)) {
                         const clean = raw.replace(/[\r\n]+/g, '').trim();
@@ -2359,17 +2363,36 @@ export default function App() {
                       setMFind(raw);
                       setPicked(null);
                       setMResultsOpen(!!raw.trim());
+
+                      // Auto-resolve exact barcodes (8+ chars) for handheld Android scanners
+                      // like Datalogic Memor 10 in Text Injection mode that don't fire Enter keydown
+                      const s = norm(raw);
+                      if (s.length >= 8 && lookupSerial(stateRef.current, s)) {
+                        mFindAutoTimerRef.current = setTimeout(() => {
+                          resolveManualFind(raw);
+                        }, 80);
+                      }
                     }}
                     onBeforeInput={e => {
-                      if (e.nativeEvent?.inputType === 'insertLineBreak' && mFind.trim()) {
+                      const data = e.nativeEvent?.data || '';
+                      if (
+                        (e.nativeEvent?.inputType === 'insertLineBreak' || /[\r\n]/.test(data)) &&
+                        (mFind.trim() || data.trim())
+                      ) {
                         e.preventDefault();
-                        resolveManualFind();
+                        clearTimeout(mFindAutoTimerRef.current);
+                        const combined = (mFind + data).replace(/[\r\n]+/g, '').trim();
+                        if (combined) {
+                          setMFind(combined);
+                          resolveManualFind(combined);
+                        }
                       }
                     }}
                     onPaste={e => {
                       const clip = e.clipboardData?.getData('text') || '';
                       if (/[\r\n\t]$/.test(clip)) {
                         e.preventDefault();
+                        clearTimeout(mFindAutoTimerRef.current);
                         const clean = clip.replace(/[\r\n\t]+/g, '').trim();
                         setMFind(clean);
                         setPicked(null);
@@ -2377,11 +2400,17 @@ export default function App() {
                       }
                     }}
                     onKeyDown={e => {
-                      if (e.key === 'Enter' || (e.key === 'Tab' && mFind.trim())) {
+                      if (
+                        e.key === 'Enter' ||
+                        e.keyCode === 13 ||
+                        (e.key === 'Tab' && mFind.trim())
+                      ) {
                         e.preventDefault();
+                        clearTimeout(mFindAutoTimerRef.current);
                         resolveManualFind();
                       }
                       if (e.key === 'Escape') {
+                        clearTimeout(mFindAutoTimerRef.current);
                         setMResultsOpen(false);
                       }
                     }}
