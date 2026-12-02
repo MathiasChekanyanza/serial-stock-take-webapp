@@ -180,12 +180,34 @@ details > summary { cursor: pointer; font-weight: 600; }
 .trail { list-style: none; margin: 0; padding: 0; }
 .trail li span:first-child { font-family: var(--font-data); color: var(--muted); font-size: 0.82rem; }
 
+.mbar { display: none; }
+
 @media (max-width: 720px) {
   .hgrid { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .hacts .grow { display: none; }
   .fgrid, .signoff { grid-template-columns: 1fr 1fr; }
   .manualrow { grid-template-columns: 1fr auto; }
   .manualrow .find { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .wrap.m-compact { padding-block: 8px 36px; gap: 10px; }
+  .mbar { position: sticky; top: 0; z-index: 15; display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+  .mbar .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .mbar.ok .dot { background: var(--ok); }
+  .mbar.off { background: var(--warn-bg); border-color: var(--warn); }
+  .mbar.off .dot { background: var(--warn); }
+  .mbar .mmeta { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+  .mbar .mtitle { font-weight: 700; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mbar .msub { font-size: 0.78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wrap.m-compact .tabs { gap: 2px; }
+  .wrap.m-compact .tab { padding: 7px 10px; font-size: 0.88rem; }
+  .wrap.m-compact #manualBlock { padding: 10px 12px; gap: 8px; }
+  .wrap.m-compact #manualBlock h2 { font-size: 0.96rem; }
+  .wrap.m-compact #manualBlock > .note { display: none; }
+  .wrap.m-compact #manualBlock .results { max-height: 180px; }
+  .wrap.m-compact #fb { padding: 10px 12px; gap: 2px 12px; }
+  .wrap.m-compact #fb .code { font-size: 1.2rem; }
+  .wrap.m-compact #fb .tally b { font-size: 1.85rem; }
 }
 @media (max-width: 560px) {
   .stats { grid-template-columns: repeat(2, 1fr); }

@@ -1755,23 +1755,174 @@ export default function App() {
     [appState, fixState.open, fixState.newCode]
   );
 
+  // Mobile compact scan view (auto-enabled on <=640px screens; expandable via Details button)
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 640px)').matches : false
+  );
+  const [mobileFullView, setMobileFullView] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 640px)');
+    const onChange = e => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else mq.addListener(onChange);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener('change', onChange);
+      else mq.removeListener(onChange);
+    };
+  }, []);
+
+  const mobileCompact = isMobile && !mobileFullView && !!cur && !newForm.open;
+
   const pendingSyncCount = pendingCountOf(appState);
 
   if (!ready) return null;
 
+  const feedbackBanner = cur && (
+    <div
+      key={fb.flashId}
+      className={`feedback ${fb.kind} ${fb.flashId > 0 ? 'flash' : ''}`}
+      id="fb"
+      aria-live="polite"
+    >
+      <div className="k">{fb.label}</div>
+      {fb.kind === 'idle' ? (
+        <>
+          <div className="code">{fb.code}</div>
+          <div className="desc sub">{fb.desc}</div>
+        </>
+      ) : (
+        <>
+          <div>
+            <span className="code">{fb.code}</span>
+            {fb.serial ? <span className="serial"> · {fb.serial}</span> : null}
+          </div>
+          <div className="desc">{fb.desc}</div>
+          {fb.tally !== null && (
+            <div className="tally">
+              <b>{num(fb.tally)}</b>
+              <span>on this sheet</span>
+            </div>
+          )}
+          {fb.quick && isOpen && (
+            <div className="quick">
+              <label htmlFor="qQty">{fb.quick.label}</label>
+              <span className="qrow">
+                <input
+                  ref={quickQtyRef}
+                  type="number"
+                  id="qQty"
+                  step="any"
+                  inputMode="decimal"
+                  placeholder="Qty"
+                  value={quickQty}
+                  onChange={e => setQuickQty(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.keyCode === 13) {
+                      e.preventDefault();
+                      const qCheck = validateCountQty(e.currentTarget.value, stateRef.current);
+                      if (!qCheck.ok) {
+                        if (qCheck.isBarcode) {
+                          setQuickQty('');
+                          e.currentTarget.value = '';
+                        }
+                        showToast(qCheck.error);
+                        quickQtyRef.current?.focus();
+                        return;
+                      }
+                      addManualLine(fb.quick.code, qCheck.qty, '', fb.quick.how);
+                      focusEntry();
+                    }
+                  }}
+                />
+                <button
+                  className="btn small primary"
+                  type="button"
+                  id="qAdd"
+                  onClick={() => {
+                    const rawQ = quickQtyRef.current ? quickQtyRef.current.value : quickQty;
+                    const qCheck = validateCountQty(rawQ, stateRef.current);
+                    if (!qCheck.ok) {
+                      if (qCheck.isBarcode) {
+                        setQuickQty('');
+                        if (quickQtyRef.current) quickQtyRef.current.value = '';
+                      }
+                      showToast(qCheck.error);
+                      quickQtyRef.current?.focus();
+                      return;
+                    }
+                    addManualLine(fb.quick.code, qCheck.qty, '', fb.quick.how);
+                    focusEntry();
+                  }}
+                >
+                  Add
+                </button>
+              </span>
+            </div>
+          )}
+          {fb.offerMultiSerial && isOpen && (
+            <div className="quick">
+              <span>Is this barcode the same on every unit?</span>
+              <button
+                className="btn small"
+                type="button"
+                id="mkMulti"
+                onClick={() => {
+                  const s = fb.offerMultiSerial;
+                  setMultiBarcode(s, true);
+                  showToast(`${s} now counts every scan, on every device.`);
+                  performScan(s);
+                  focusEntry();
+                }}
+              >
+                Count every scan of {fb.offerMultiSerial}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+
   return (
     <>
-      <div className="wrap">
-        <div className="topbar">
-          <div>
-            <h1>Serial Stock Take</h1>
-            <div className="sub">
-              Count stock by store and location, and keep every count sheet numbered and on record.
+      <div className={`wrap${mobileCompact ? ' m-compact' : ''}`}>
+        {isMobile && cur && !newForm.open && (
+          <div className={`mbar ${syncMeta.on ? (syncMeta.online ? 'ok' : 'off') : ''}`}>
+            {syncMeta.on && <span className="dot" aria-hidden="true"></span>}
+            <div className="mmeta">
+              <div className="mtitle">
+                {cur.id} · {locLabel(appState, cur.shop, cur.area)}
+              </div>
+              <div className="msub">
+                {num(curTotalsOwn.counted)} units · {curLinesOwn.filter(l => l.counted).length} products
+                {!isOpen ? ' · Closed' : syncMeta.on && !syncMeta.online ? ' · Offline' : ''}
+              </div>
+            </div>
+            <button
+              className="btn small"
+              type="button"
+              onClick={() => setMobileFullView(v => !v)}
+            >
+              {mobileFullView ? 'Scan view' : 'Details'}
+            </button>
+          </div>
+        )}
+
+        {!mobileCompact && (
+          <div className="topbar">
+            <div>
+              <h1>Serial Stock Take</h1>
+              <div className="sub">
+                Count stock by store and location, and keep every count sheet numbered and on record.
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
-        {syncMeta.on && (
+        {syncMeta.on && !mobileCompact && (
           <div className={`syncbar ${syncMeta.online ? 'ok' : 'off'}`} id="syncBar">
             <span className="dot" aria-hidden="true"></span>
             <span className="grow" id="syncText">
@@ -1908,7 +2059,7 @@ export default function App() {
         )}
 
         {/* Current sheet header */}
-        {cur && (
+        {cur && !mobileCompact && (
           <section className="sheethead" id="sheetHead">
             <div className="hgrid">
               <div>
@@ -2160,115 +2311,11 @@ export default function App() {
           </section>
         )}
 
-        {/* Live Feedback */}
-        {cur && (
-          <div
-            key={fb.flashId}
-            className={`feedback ${fb.kind} ${fb.flashId > 0 ? 'flash' : ''}`}
-            id="fb"
-            aria-live="polite"
-          >
-            <div className="k">{fb.label}</div>
-            {fb.kind === 'idle' ? (
-              <>
-                <div className="code">{fb.code}</div>
-                <div className="desc sub">{fb.desc}</div>
-              </>
-            ) : (
-              <>
-                <div>
-                  <span className="code">{fb.code}</span>
-                  {fb.serial ? <span className="serial"> · {fb.serial}</span> : null}
-                </div>
-                <div className="desc">{fb.desc}</div>
-                {fb.tally !== null && (
-                  <div className="tally">
-                    <b>{num(fb.tally)}</b>
-                    <span>on this sheet</span>
-                  </div>
-                )}
-                {fb.quick && isOpen && (
-                  <div className="quick">
-                    <label htmlFor="qQty">{fb.quick.label}</label>
-                    <span className="qrow">
-                      <input
-                        ref={quickQtyRef}
-                        type="number"
-                        id="qQty"
-                        step="any"
-                        inputMode="decimal"
-                        placeholder="Qty"
-                        value={quickQty}
-                        onChange={e => setQuickQty(e.target.value)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter' || e.keyCode === 13) {
-                            e.preventDefault();
-                            const qCheck = validateCountQty(e.currentTarget.value, stateRef.current);
-                            if (!qCheck.ok) {
-                              if (qCheck.isBarcode) {
-                                setQuickQty('');
-                                e.currentTarget.value = '';
-                              }
-                              showToast(qCheck.error);
-                              quickQtyRef.current?.focus();
-                              return;
-                            }
-                            addManualLine(fb.quick.code, qCheck.qty, '', fb.quick.how);
-                            focusEntry();
-                          }
-                        }}
-                      />
-                      <button
-                        className="btn small primary"
-                        type="button"
-                        id="qAdd"
-                        onClick={() => {
-                          const rawQ = quickQtyRef.current ? quickQtyRef.current.value : quickQty;
-                          const qCheck = validateCountQty(rawQ, stateRef.current);
-                          if (!qCheck.ok) {
-                            if (qCheck.isBarcode) {
-                              setQuickQty('');
-                              if (quickQtyRef.current) quickQtyRef.current.value = '';
-                            }
-                            showToast(qCheck.error);
-                            quickQtyRef.current?.focus();
-                            return;
-                          }
-                          addManualLine(fb.quick.code, qCheck.qty, '', fb.quick.how);
-                          focusEntry();
-                        }}
-                      >
-                        Add
-                      </button>
-                    </span>
-                  </div>
-                )}
-                {fb.offerMultiSerial && isOpen && (
-                  <div className="quick">
-                    <span>Is this barcode the same on every unit?</span>
-                    <button
-                      className="btn small"
-                      type="button"
-                      id="mkMulti"
-                      onClick={() => {
-                        const s = fb.offerMultiSerial;
-                        setMultiBarcode(s, true);
-                        showToast(`${s} now counts every scan, on every device.`);
-                        performScan(s);
-                        focusEntry();
-                      }}
-                    >
-                      Count every scan of {fb.offerMultiSerial}
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
+        {/* Live Feedback (above tabs on desktop / full view; placed right under Count stock in mobile scan view) */}
+        {!mobileCompact && feedbackBanner}
 
         {/* Stats */}
-        {cur && (
+        {cur && !mobileCompact && (
           <div className="stats" id="stats">
             <div className="stat">
               <b id="sTotal">{num(curTotalsOwn.counted)}</b>
@@ -2561,6 +2608,8 @@ export default function App() {
                 </div>
               )}
             </div>
+
+            {mobileCompact && feedbackBanner}
 
             <div className="toolbar">
               <input
