@@ -300,6 +300,25 @@ export function lookupSerial(state, serial) {
   return null;
 }
 
+export function validateCountQty(rawVal, state) {
+  const s = norm(rawVal);
+  const qty = parseFloat(s);
+  if (!Number.isFinite(qty) || qty === 0) {
+    return { ok: false, isBarcode: false, error: 'Enter a quantity other than 0.' };
+  }
+  const absDigits = s.replace(/^[+-]/, '');
+  const isKnownBarcode = s.length >= 6 && state && lookupSerial(state, s);
+  const isBarcodeLength = /^\d{7,}$/.test(absDigits) || Math.abs(qty) >= 1000000;
+  if (isKnownBarcode || isBarcodeLength) {
+    return {
+      ok: false,
+      isBarcode: true,
+      error: 'That looks like a barcode, not a quantity. Enter the count quantity.'
+    };
+  }
+  return { ok: true, qty };
+}
+
 export function isMultiSerial(state, serial) {
   if (state.multi[serial]) return true;
   return state.prefixes.some(p => state.multi[p.prefix + '*'] && serial.startsWith(p.prefix));

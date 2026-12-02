@@ -1,6 +1,6 @@
 {
   "name": "serial-stocktake-webapp",
-  "version": "2.4.5",
+  "version": "2.4.6",
   "private": true,
   "type": "module",
   "description": "Serial Stock Take - Offline-first React PWA with Node.js and SQLite server for Desktop, iPhone, and Android",

@@ -13,7 +13,7 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(ROOT_DIR, 'data');
 
-export const VERSION = '2.4.5';
+export const VERSION = '2.4.6';
 
 export function buildServer({
   port = Number(process.env.PORT || process.argv[2] || 8080),

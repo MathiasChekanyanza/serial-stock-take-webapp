@@ -62,7 +62,8 @@ import {
   searchProducts,
   today,
   totalsOf,
-  unitsOf
+  unitsOf,
+  validateCountQty
 } from './utils/helpers.js';
 
 function CommitInput({ value, onCommit, disabled, className, type = 'text', placeholder, id, ariaLabel, step }) {
@@ -965,12 +966,18 @@ export default function App() {
       }
       return;
     }
-    const qty = parseFloat(mQtyRef.current ? mQtyRef.current.value : mQty);
-    if (!Number.isFinite(qty) || qty === 0) {
-      showToast('Enter a quantity other than 0.');
+    const rawQty = mQtyRef.current ? mQtyRef.current.value : mQty;
+    const qCheck = validateCountQty(rawQty, stateRef.current);
+    if (!qCheck.ok) {
+      if (qCheck.isBarcode) {
+        setMQty('');
+        if (mQtyRef.current) mQtyRef.current.value = '';
+      }
+      showToast(qCheck.error);
       mQtyRef.current?.focus();
       return;
     }
+    const qty = qCheck.qty;
     let code = p.code;
     if (p.isNew) {
       code = norm(mNewCodeRef.current ? mNewCodeRef.current.value : mNewCode);
@@ -2194,15 +2201,19 @@ export default function App() {
                         value={quickQty}
                         onChange={e => setQuickQty(e.target.value)}
                         onKeyDown={e => {
-                          if (e.key === 'Enter') {
+                          if (e.key === 'Enter' || e.keyCode === 13) {
                             e.preventDefault();
-                            const qty = parseFloat(quickQty);
-                            if (!Number.isFinite(qty) || qty === 0) {
-                              showToast('Enter a quantity other than 0.');
+                            const qCheck = validateCountQty(e.currentTarget.value, stateRef.current);
+                            if (!qCheck.ok) {
+                              if (qCheck.isBarcode) {
+                                setQuickQty('');
+                                e.currentTarget.value = '';
+                              }
+                              showToast(qCheck.error);
                               quickQtyRef.current?.focus();
                               return;
                             }
-                            addManualLine(fb.quick.code, qty, '', fb.quick.how);
+                            addManualLine(fb.quick.code, qCheck.qty, '', fb.quick.how);
                             focusEntry();
                           }
                         }}
@@ -2212,13 +2223,18 @@ export default function App() {
                         type="button"
                         id="qAdd"
                         onClick={() => {
-                          const qty = parseFloat(quickQty);
-                          if (!Number.isFinite(qty) || qty === 0) {
-                            showToast('Enter a quantity other than 0.');
+                          const rawQ = quickQtyRef.current ? quickQtyRef.current.value : quickQty;
+                          const qCheck = validateCountQty(rawQ, stateRef.current);
+                          if (!qCheck.ok) {
+                            if (qCheck.isBarcode) {
+                              setQuickQty('');
+                              if (quickQtyRef.current) quickQtyRef.current.value = '';
+                            }
+                            showToast(qCheck.error);
                             quickQtyRef.current?.focus();
                             return;
                           }
-                          addManualLine(fb.quick.code, qty, '', fb.quick.how);
+                          addManualLine(fb.quick.code, qCheck.qty, '', fb.quick.how);
                           focusEntry();
                         }}
                       >
@@ -2445,7 +2461,7 @@ export default function App() {
                     value={mQty}
                     onChange={e => setMQty(e.target.value)}
                     onKeyDown={e => {
-                      if (e.key === 'Enter') {
+                      if (e.key === 'Enter' || e.keyCode === 13) {
                         e.preventDefault();
                         handleManualAdd();
                       }
