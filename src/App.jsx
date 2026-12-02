@@ -2338,7 +2338,19 @@ export default function App() {
               <p className="note">
                 Scan a barcode, or type a product code or part of the description, and pick the product. Enter how many you counted and press Enter or Add. Use a minus quantity to correct a line.
               </p>
-              <div className="manualrow">
+              <form
+                className="manualrow"
+                autoComplete="off"
+                onSubmit={e => {
+                  e.preventDefault();
+                  clearTimeout(mFindAutoTimerRef.current);
+                  if (document.activeElement === mQtyRef.current) {
+                    handleManualAdd();
+                  } else {
+                    resolveManualFind();
+                  }
+                }}
+              >
                 <div className="field find">
                   <label className="lbl" htmlFor="mFind">Scan barcode, or search product code or description</label>
                   <input
@@ -2439,7 +2451,7 @@ export default function App() {
                 <button className="btn primary" type="button" id="mAdd" disabled={!isOpen} onClick={handleManualAdd}>
                   Add
                 </button>
-              </div>
+              </form>
 
               {mResultsOpen && mFind.trim() && (
                 <div className="results" id="mResults">
