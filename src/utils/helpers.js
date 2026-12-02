@@ -249,6 +249,31 @@ export function groupsOf(state) {
     .sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.updated - a.updated);
 }
 
+const noCheckCache = new WeakMap();
+
+function getNoCheckMap(mapping) {
+  let cached = noCheckCache.get(mapping);
+  if (cached) return cached;
+  const m = new Map();
+  for (const [serial, code] of Object.entries(mapping)) {
+    if (/^\d{8}$|^\d{12}$|^\d{13}$/.test(serial)) {
+      const k = serial.slice(0, -1);
+      if (!m.has(k)) m.set(k, code);
+      else if (m.get(k) !== code) m.set(k, null); // ambiguous
+    }
+  }
+  noCheckCache.set(mapping, m);
+  return m;
+}
+
+function eanCheckDigit(digits) {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    sum += Number(digits[i]) * ((digits.length - 1 - i) % 2 === 0 ? 3 : 1);
+  }
+  return String((10 - (sum % 10)) % 10);
+}
+
 export function lookupSerial(state, serial) {
   if (!serial) return null;
   if (state.mapping[serial]) return state.mapping[serial];
@@ -261,6 +286,13 @@ export function lookupSerial(state, serial) {
   }
   if (/^\d{12}$/.test(cleaned) && state.mapping['0' + cleaned]) {
     return state.mapping['0' + cleaned];
+  }
+  // Handle handheld scanners (e.g. Datalogic Memor 10) with "Send Checksum" turned OFF
+  if (/^\d{7}$|^\d{11}$|^\d{12}$/.test(cleaned)) {
+    const withCheck = cleaned + eanCheckDigit(cleaned);
+    if (state.mapping[withCheck]) return state.mapping[withCheck];
+    const noCheck = getNoCheckMap(state.mapping).get(cleaned);
+    if (noCheck) return noCheck;
   }
   for (const p of state.prefixes) {
     if (cleaned.startsWith(p.prefix)) return p.code;
