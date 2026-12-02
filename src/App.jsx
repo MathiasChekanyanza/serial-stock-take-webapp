@@ -955,16 +955,17 @@ export default function App() {
 
   const handleManualAdd = useCallback(() => {
     if (!isOpen) return;
-    const p = resolveManualFind();
+    const liveFind = mFindRef.current ? mFindRef.current.value : mFind;
+    const p = resolveManualFind(liveFind);
     if (!p) {
-      if (mFind.trim()) showToast('Pick the product from the list.');
+      if (liveFind.trim()) showToast('Pick the product from the list.');
       else {
         showToast('Scan or type a barcode, product code or description first.');
         mFindRef.current?.focus();
       }
       return;
     }
-    const qty = parseFloat(mQty);
+    const qty = parseFloat(mQtyRef.current ? mQtyRef.current.value : mQty);
     if (!Number.isFinite(qty) || qty === 0) {
       showToast('Enter a quantity other than 0.');
       mQtyRef.current?.focus();
@@ -972,7 +973,7 @@ export default function App() {
     }
     let code = p.code;
     if (p.isNew) {
-      code = norm(mNewCode);
+      code = norm(mNewCodeRef.current ? mNewCodeRef.current.value : mNewCode);
       if (!code) {
         showToast('Enter the product code.');
         mNewCodeRef.current?.focus();
@@ -2347,7 +2348,7 @@ export default function App() {
                   if (document.activeElement === mQtyRef.current) {
                     handleManualAdd();
                   } else {
-                    resolveManualFind();
+                    resolveManualFind(mFindRef.current ? mFindRef.current.value : mFind);
                   }
                 }}
               >
@@ -2387,13 +2388,14 @@ export default function App() {
                     }}
                     onBeforeInput={e => {
                       const data = e.nativeEvent?.data || '';
+                      const current = e.currentTarget.value;
                       if (
                         (e.nativeEvent?.inputType === 'insertLineBreak' || /[\r\n]/.test(data)) &&
-                        (mFind.trim() || data.trim())
+                        (current.trim() || data.trim())
                       ) {
                         e.preventDefault();
                         clearTimeout(mFindAutoTimerRef.current);
-                        const combined = (mFind + data).replace(/[\r\n]+/g, '').trim();
+                        const combined = (current + data).replace(/[\r\n]+/g, '').trim();
                         if (combined) {
                           setMFind(combined);
                           resolveManualFind(combined);
@@ -2412,14 +2414,16 @@ export default function App() {
                       }
                     }}
                     onKeyDown={e => {
+                      const live = e.currentTarget.value;
                       if (
                         e.key === 'Enter' ||
                         e.keyCode === 13 ||
-                        (e.key === 'Tab' && mFind.trim())
+                        (e.key === 'Tab' && live.trim())
                       ) {
                         e.preventDefault();
                         clearTimeout(mFindAutoTimerRef.current);
-                        resolveManualFind();
+                        if (live !== mFind) setMFind(live);
+                        resolveManualFind(live);
                       }
                       if (e.key === 'Escape') {
                         clearTimeout(mFindAutoTimerRef.current);
